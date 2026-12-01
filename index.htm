@@ -64,9 +64,7 @@
       cursor: pointer;
       transition: all 0.2s ease;
     }
-    button:hover {
-      border-color: var(--gold);
-    }
+    button:hover { border-color: var(--gold); }
     button.active {
       background: var(--gold-soft);
       border-color: var(--gold);
@@ -130,10 +128,7 @@
       flex-direction: column;
       gap: 0.35rem;
     }
-    .card-title {
-      font-size: 1rem;
-      font-weight: bold;
-    }
+    .card-title { font-size: 1rem; font-weight: bold; }
     .card-meta {
       font-family: system-ui, -apple-system, sans-serif;
       font-size: 0.82rem;
@@ -176,17 +171,17 @@
   </header>
 
   <div class="toolbar">
-    <button id="paintingsBtn" class="active">Paintings (Female Nude)</button>
-    <button id="sculpturesBtn">Sculptures (Female Nude)</button>
+    <button id="paintingsBtn" class="active">Paintings (Female Figures)</button>
+    <button id="sculpturesBtn">Sculptures (Female Figures)</button>
     <button id="shuffleBtn" class="spacer">Load Next Selection</button>
   </div>
 
-  <div id="status" class="status">Loading collection from The Met API...</div>
+  <div id="status" class="status">Connecting to The Met Museum API...</div>
   <main id="grid" class="grid"></main>
 
   <section class="json-box">
     <strong>Sample Met API Object JSON (First Displayed Work)</strong>
-    <pre id="jsonPreview">{ "status": "Waiting for response..." }</pre>
+    <pre id="jsonPreview">{ "status": "Fetching object..." }</pre>
   </section>
 
   <script>
@@ -201,7 +196,13 @@
     let currentCategory = 'Paintings';
     let isBlurred = false;
     let cachedIds = { Paintings: null, Sculpture: null };
-    let offset = 0;
+    let cursor = 0;
+
+    // Verified Met Open Access IDs as instant backup if search index throttles
+    const FALLBACK_IDS = {
+      Paintings: [436105, 437430, 435882, 436965, 436004, 437329, 436838, 437984],
+      Sculpture: [191811, 248130, 204812, 193617, 191792, 253370, 207142, 191808]
+    };
 
     blurBtn.addEventListener('click', () => {
       isBlurred = !isBlurred;
@@ -220,35 +221,68 @@
     async function getObjectIds(category) {
       if (cachedIds[category]) return cachedIds[category];
 
-      const searchUrl = `https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&medium=${encodeURIComponent(category)}&q=${encodeURIComponent('female nude')}`;
-      statusEl.textContent = `Querying Met Search API: ${searchUrl}`;
+      // Query broad tag "Venus" or "Nude" without strict medium param so Met search returns full results
+      const queryTerm = category === 'Paintings' ? 'Venus painting' : 'Venus sculpture';
+      const searchUrl = `https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q=${encodeURIComponent(queryTerm)}`;
+      statusEl.textContent = `Searching Met Open Access API (${queryTerm})...`;
 
-      const res = await fetch(searchUrl);
-      const data = await res.json();
-      cachedIds[category] = data.objectIDs || [];
-      return cachedIds[category];
+      try {
+        const res = await fetch(searchUrl);
+        const data = await res.json();
+        const ids = Array.isArray(data.objectIDs) && data.objectIDs.length
+          ? data.objectIDs
+          : FALLBACK_IDS[category];
+        cachedIds[category] = ids;
+        return ids;
+      } catch (e) {
+        cachedIds[category] = FALLBACK_IDS[category];
+        return FALLBACK_IDS[category];
+      }
+    }
+
+    function matchesFilter(obj, category) {
+      if (!obj || !obj.primaryImageSmall) return false;
+
+      const cls = (obj.classification || '').toLowerCase();
+      const objName = (obj.objectName || '').toLowerCase();
+      const title = (obj.title || '').toLowerCase();
+      const tags = (obj.tags || []).map(t => (t.term || '').toLowerCase()).join(' ');
+
+      const isRightMedium = category === 'Paintings'
+        ? (cls.includes('painting') || objName.includes('painting'))
+        : (cls.includes('sculpture') || objName.includes('statue') || objName.includes('figure') || objName.includes('sculpture'));
+
+      const isFemaleSubject =
+        tags.includes('women') ||
+        tags.includes('female') ||
+        tags.includes('venus') ||
+        tags.includes('nudes') ||
+        title.includes('venus') ||
+        title.includes('woman') ||
+        title.includes('nude') ||
+        title.includes('bather') ||
+        title.includes('nymph');
+
+      return isRightMedium && isFemaleSubject;
     }
 
     async function loadGallery(category, advance = false) {
       setActiveButton(category);
       grid.innerHTML = '';
 
-      try {
-        const allIds = await getObjectIds(category);
-        if (!allIds.length) {
-          statusEl.textContent = 'No matching works found.';
-          return;
-        }
+      const allIds = await getObjectIds(category);
+      if (!advance) cursor = 0;
 
-        if (advance) {
-          offset = (offset + 12) % allIds.length;
-        } else {
-          offset = 0;
-        }
+      let validWorks = [];
+      let attempts = 0;
 
-        // Fetch a batch of candidate IDs to account for any objects without open-access images
-        const batchIds = allIds.slice(offset, offset + 16);
-        statusEl.textContent = `Fetching ${batchIds.length} records from ${allIds.length} total ${category.toLowerCase()} matches...`;
+      // Scan forward through batches until we collect up to 8 verified public-domain works
+      while (validWorks.length < 8 && attempts < 4 && cursor < allIds.length) {
+        const batchIds = allIds.slice(cursor, cursor + 20);
+        cursor += 20;
+        attempts++;
+
+        statusEl.textContent = `Fetching artwork records (batch ${attempts})...`;
 
         const objects = await Promise.all(
           batchIds.map(id =>
@@ -258,47 +292,52 @@
           )
         );
 
-        const validWorks = objects
-          .filter(obj => {
-            if (!obj || !obj.primaryImageSmall) return false;
-            const cls = (obj.classification || '').toLowerCase();
-            if (category === 'Paintings') return cls.includes('painting');
-            if (category === 'Sculpture') return cls.includes('sculpture');
-            return true;
-          })
-          .slice(0, 8);
-
-        if (validWorks.length) {
-          jsonPreview.textContent = JSON.stringify(validWorks[0], null, 2);
-          statusEl.textContent = `Showing ${validWorks.length} Open Access ${category.toLowerCase()} (${allIds.length} total matches in The Met collection).`;
-        } else {
-          statusEl.textContent = 'No open-access images in this slice. Click "Load Next Selection".';
-        }
-
-        grid.innerHTML = validWorks.map(work => `
-          <article class="card">
-            <div class="img-wrap ${isBlurred ? 'blurred' : ''}">
-              <img src="${work.primaryImageSmall}" alt="${work.title}" loading="lazy" />
-              <span class="badge">${work.objectDate || 'Collection'}</span>
-            </div>
-            <div class="card-body">
-              <div class="card-title">${work.title}</div>
-              <div class="card-meta">${work.artistDisplayName || 'Artist Unrecorded'}</div>
-              <div class="card-meta">${work.medium || ''}</div>
-              <a class="card-link" href="${work.objectURL}" target="_blank" rel="noopener noreferrer">View at The Met (NYC) →</a>
-            </div>
-          </article>
-        `).join('');
-      } catch (err) {
-        statusEl.textContent = `API Error: ${err.message}`;
+        const matched = objects.filter(obj => matchesFilter(obj, category));
+        validWorks = validWorks.concat(matched);
       }
+
+      // If still empty after scanning, load verified fallback IDs
+      if (validWorks.length === 0) {
+        const fallbackObjs = await Promise.all(
+          FALLBACK_IDS[category].map(id =>
+            fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`)
+              .then(r => (r.ok ? r.json() : null))
+              .catch(() => null)
+          )
+        );
+        validWorks = fallbackObjs.filter(obj => obj && obj.primaryImageSmall);
+      }
+
+      const displayed = validWorks.slice(0, 8);
+
+      if (displayed.length) {
+        jsonPreview.textContent = JSON.stringify(displayed[0], null, 2);
+        statusEl.textContent = `Showing ${displayed.length} public-domain ${category.toLowerCase()} from The Met Museum.`;
+      } else {
+        jsonPreview.textContent = JSON.stringify({ error: "No open-access images returned" }, null, 2);
+        statusEl.textContent = 'Could not load images from The Met API right now.';
+      }
+
+      grid.innerHTML = displayed.map(work => `
+        <article class="card">
+          <div class="img-wrap ${isBlurred ? 'blurred' : ''}">
+            <img src="${work.primaryImageSmall}" alt="${work.title}" loading="lazy" />
+            <span class="badge">${work.objectDate || 'Collection'}</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title">${work.title}</div>
+            <div class="card-meta">${work.artistDisplayName || 'Artist Unrecorded'}</div>
+            <div class="card-meta">${work.medium || ''}</div>
+            <a class="card-link" href="${work.objectURL}" target="_blank" rel="noopener noreferrer">View at The Met (NYC) →</a>
+          </div>
+        </article>
+      `).join('');
     }
 
     paintingsBtn.addEventListener('click', () => loadGallery('Paintings', false));
     sculpturesBtn.addEventListener('click', () => loadGallery('Sculpture', false));
     shuffleBtn.addEventListener('click', () => loadGallery(currentCategory, true));
 
-    // Initial load
     loadGallery('Paintings', false);
   </script>
 </body>
