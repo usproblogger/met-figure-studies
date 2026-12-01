@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Met Museum — Classical Female Figure Studies</title>
+  <style>
+    :root {
+      --bg: #111013;
+      --surface: #1b191f;
+      --border: #2f2b36;
+      --text: #f4f1ea;
+      --muted: #a8a2b2;
+      --gold: #d4af37;
+      --gold-soft: rgba(212, 175, 55, 0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Georgia, "Times New Roman", serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      padding: 1.5rem;
+    }
+    header {
+      max-width: 1120px;
+      margin: 0 auto 1.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.1rem;
+    }
+    h1 {
+      font-size: 1.45rem;
+      font-weight: normal;
+      letter-spacing: 0.03em;
+    }
+    .subtitle {
+      font-family: system-ui, -apple-system, sans-serif;
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-top: 0.2rem;
+    }
+    .toolbar {
+      max-width: 1120px;
+      margin: 0 auto 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+    }
+    button {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 0.6rem 1.15rem;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    button:hover {
+      border-color: var(--gold);
+    }
+    button.active {
+      background: var(--gold-soft);
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+    .spacer { margin-left: auto; }
+    .status {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 1120px;
+      margin: 0 auto 1.25rem;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .grid {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 1.35rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .img-wrap {
+      position: relative;
+      height: 310px;
+      background: #0b0a0d;
+      overflow: hidden;
+    }
+    .img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: filter 0.25s ease, transform 0.25s ease;
+    }
+    .blurred img {
+      filter: blur(18px) brightness(0.75);
+      transform: scale(1.08);
+    }
+    .badge {
+      font-family: system-ui, -apple-system, sans-serif;
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(17, 16, 19, 0.85);
+      border: 1px solid var(--border);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      color: var(--gold);
+    }
+    .card-body {
+      padding: 1rem;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .card-title {
+      font-size: 1rem;
+      font-weight: bold;
+    }
+    .card-meta {
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .card-link {
+      font-family: system-ui, -apple-system, sans-serif;
+      margin-top: auto;
+      padding-top: 0.6rem;
+      font-size: 0.8rem;
+      color: var(--gold);
+      text-decoration: none;
+    }
+    .card-link:hover { text-decoration: underline; }
+    .json-box {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 1120px;
+      margin: 2rem auto 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+    pre {
+      margin-top: 0.65rem;
+      max-height: 240px;
+      overflow: auto;
+      font-size: 0.78rem;
+      color: #e6d39a;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>The Metropolitan Museum of Art — Female Figure Studies</h1>
+      <p class="subtitle">Open Access Collection API • Classical & Modern Paintings and Sculptures</p>
+    </div>
+    <button id="blurBtn">Gallery Blur: OFF</button>
+  </header>
+
+  <div class="toolbar">
+    <button id="paintingsBtn" class="active">Paintings (Female Nude)</button>
+    <button id="sculpturesBtn">Sculptures (Female Nude)</button>
+    <button id="shuffleBtn" class="spacer">Load Next Selection</button>
+  </div>
+
+  <div id="status" class="status">Loading collection from The Met API...</div>
+  <main id="grid" class="grid"></main>
+
+  <section class="json-box">
+    <strong>Sample Met API Object JSON (First Displayed Work)</strong>
+    <pre id="jsonPreview">{ "status": "Waiting for response..." }</pre>
+  </section>
+
+  <script>
+    const grid = document.getElementById('grid');
+    const statusEl = document.getElementById('status');
+    const jsonPreview = document.getElementById('jsonPreview');
+    const paintingsBtn = document.getElementById('paintingsBtn');
+    const sculpturesBtn = document.getElementById('sculpturesBtn');
+    const shuffleBtn = document.getElementById('shuffleBtn');
+    const blurBtn = document.getElementById('blurBtn');
+
+    let currentCategory = 'Paintings';
+    let isBlurred = false;
+    let cachedIds = { Paintings: null, Sculpture: null };
+    let offset = 0;
+
+    blurBtn.addEventListener('click', () => {
+      isBlurred = !isBlurred;
+      blurBtn.textContent = `Gallery Blur: ${isBlurred ? 'ON' : 'OFF'}`;
+      document.querySelectorAll('.img-wrap').forEach(wrap => {
+        wrap.classList.toggle('blurred', isBlurred);
+      });
+    });
+
+    function setActiveButton(category) {
+      currentCategory = category;
+      paintingsBtn.classList.toggle('active', category === 'Paintings');
+      sculpturesBtn.classList.toggle('active', category === 'Sculpture');
+    }
+
+    async function getObjectIds(category) {
+      if (cachedIds[category]) return cachedIds[category];
+
+      const searchUrl = `https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&medium=${encodeURIComponent(category)}&q=${encodeURIComponent('female nude')}`;
+      statusEl.textContent = `Querying Met Search API: ${searchUrl}`;
+
+      const res = await fetch(searchUrl);
+      const data = await res.json();
+      cachedIds[category] = data.objectIDs || [];
+      return cachedIds[category];
+    }
+
+    async function loadGallery(category, advance = false) {
+      setActiveButton(category);
+      grid.innerHTML = '';
+
+      try {
+        const allIds = await getObjectIds(category);
+        if (!allIds.length) {
+          statusEl.textContent = 'No matching works found.';
+          return;
+        }
+
+        if (advance) {
+          offset = (offset + 12) % allIds.length;
+        } else {
+          offset = 0;
+        }
+
+        // Fetch a batch of candidate IDs to account for any objects without open-access images
+        const batchIds = allIds.slice(offset, offset + 16);
+        statusEl.textContent = `Fetching ${batchIds.length} records from ${allIds.length} total ${category.toLowerCase()} matches...`;
+
+        const objects = await Promise.all(
+          batchIds.map(id =>
+            fetch(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`)
+              .then(r => (r.ok ? r.json() : null))
+              .catch(() => null)
+          )
+        );
+
+        const validWorks = objects
+          .filter(obj => {
+            if (!obj || !obj.primaryImageSmall) return false;
+            const cls = (obj.classification || '').toLowerCase();
+            if (category === 'Paintings') return cls.includes('painting');
+            if (category === 'Sculpture') return cls.includes('sculpture');
+            return true;
+          })
+          .slice(0, 8);
+
+        if (validWorks.length) {
+          jsonPreview.textContent = JSON.stringify(validWorks[0], null, 2);
+          statusEl.textContent = `Showing ${validWorks.length} Open Access ${category.toLowerCase()} (${allIds.length} total matches in The Met collection).`;
+        } else {
+          statusEl.textContent = 'No open-access images in this slice. Click "Load Next Selection".';
+        }
+
+        grid.innerHTML = validWorks.map(work => `
+          <article class="card">
+            <div class="img-wrap ${isBlurred ? 'blurred' : ''}">
+              <img src="${work.primaryImageSmall}" alt="${work.title}" loading="lazy" />
+              <span class="badge">${work.objectDate || 'Collection'}</span>
+            </div>
+            <div class="card-body">
+              <div class="card-title">${work.title}</div>
+              <div class="card-meta">${work.artistDisplayName || 'Artist Unrecorded'}</div>
+              <div class="card-meta">${work.medium || ''}</div>
+              <a class="card-link" href="${work.objectURL}" target="_blank" rel="noopener noreferrer">View at The Met (NYC) →</a>
+            </div>
+          </article>
+        `).join('');
+      } catch (err) {
+        statusEl.textContent = `API Error: ${err.message}`;
+      }
+    }
+
+    paintingsBtn.addEventListener('click', () => loadGallery('Paintings', false));
+    sculpturesBtn.addEventListener('click', () => loadGallery('Sculpture', false));
+    shuffleBtn.addEventListener('click', () => loadGallery(currentCategory, true));
+
+    // Initial load
+    loadGallery('Paintings', false);
+  </script>
+</body>
+</html>
